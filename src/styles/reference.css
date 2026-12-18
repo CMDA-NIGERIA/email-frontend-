@@ -1,5 +1,5 @@
 :root{
-  --bg:#f4f4f6; --surface:#ffffff; --surface2:#f8f8fa; --ink:#1d2758; --ink2:#4a4d66; --mute:#808396;
+  --bg:#f4f4f6; --surface:#ffffff; --surface2:#f8f8fa; --ink:#1d2758; --ink2:#4a4d66; --mute:#5f6378;
   --line:#e2e3ea; --line2:#ededf2; --side:#1d2758; --side2:#2d2f5e; --side-ink:#d0d3e8;
   --blue:#7a255d; --blue-soft:#f6edf3; --red:#c8322b; --red-soft:#fdeceb;
   --green:#117e45; --green-soft:#e4f4ec; --amber:#b87a07; --amber-soft:#fcf1d9; --grey-soft:#eceff4;
@@ -72,7 +72,7 @@ h3{font:600 14px var(--body)}
 .btn:hover{border-color:var(--mute)}
 .btn:active{transform:translateY(1px)}
 .btn.primary{background:var(--blue);border-color:var(--blue);color:#fff}
-[data-theme="dark"] .btn.primary{color:#07102a}
+
 .btn.primary:hover{filter:brightness(1.08)}
 .btn.danger{color:var(--red)}
 .btn.sm{padding:6px 11px;font-size:13px}

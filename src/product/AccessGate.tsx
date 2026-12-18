@@ -1,5 +1,5 @@
 import { useEffect,useState,type ReactNode,type FormEvent } from 'react';
-import { ArrowRight,Check,ShieldCheck } from 'lucide-react';
+import { ArrowRight,Check,ShieldCheck,X } from 'lucide-react';
 import { Actor,authRequest,clearSessionToken,fetchApi,SessionProvider } from './session';
 import { Button,CmdaLogo,Input,Loading,Tabs } from './ui';
 type Credentials={key:string;actor:Actor;kind:'key'|'account'};
@@ -10,7 +10,7 @@ export function AccessGate({children}:{children:ReactNode}){
  async function disconnect(){setLogoutError('');try{if(credentials?.kind==='account')await authRequest('logout','POST',{});clearSessionToken();sessionStorage.removeItem('dispatch-key');setCredentials(null);}catch(e){setLogoutError(e instanceof Error?e.message:'Sign-out failed. Try again when the server is reachable.');}}
  if(loading)return <Loading/>;
  if(!credentials)return <Login onAccount={actor=>setCredentials({kind:'account',key:'',actor})} onKey={key=>{sessionStorage.setItem('dispatch-key',key);setCredentials({kind:'key',key,actor:{id:'workspace-key',name:'Workspace key',email:'workspace-key',role:'owner',mustChangePassword:false}});}}/>;
- return <SessionProvider key={`${credentials.kind}:${credentials.actor.id}`} apiKey={credentials.key} initialActor={credentials.actor} disconnect={()=>void disconnect()}>{logoutError?<div className="notice-toast error" role="alert">{logoutError}<button onClick={()=>setLogoutError('')} aria-label="Dismiss">×</button></div>:null}{children}</SessionProvider>;
+ return <SessionProvider key={`${credentials.kind}:${credentials.actor.id}`} apiKey={credentials.key} initialActor={credentials.actor} disconnect={()=>void disconnect()}>{logoutError?<div className="notice-toast error" role="alert"><span>{logoutError}</span><button type="button" onClick={()=>setLogoutError('')} aria-label="Dismiss notification"><X size={15}/></button></div>:null}{children}</SessionProvider>;
 }
 function Login({onAccount,onKey}:{onAccount:(actor:Actor)=>void;onKey:(key:string)=>void}){
  const [mode,setMode]=useState('account'),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[key,setKey]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');

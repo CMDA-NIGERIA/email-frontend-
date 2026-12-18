@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Code, KeyRound, Paperclip, Send, Timer, X } from 'lucide-react';
 import type { Message, Settings, Template } from './types';
-import { date, go, useResource, useSession } from './session';
-import { Badge, Button, Empty, Input, Modal, PageHeader, Resource, SaveForm, Select, Stat, Textarea } from './ui';
+import { date, dateOnly, getWorkspaceTimezone, go, number, rate, usePolling, useResource, useSession } from './session';
+import { Badge,Button,Empty,Input,Modal,NoResults,PageHeader,Resource,SaveForm,Select,Stat,Textarea,statusLabel,MESSAGE_STATUSES } from './ui';
 import { type AttachmentPayload, readAttachmentFiles, serializeAttachments } from './attachments';
 
 function fmtDuration(ms: number) {
@@ -18,17 +18,21 @@ export function TransactionalPage({ settings }: { settings: Settings | null }) {
  const templates = useResource<Template[]>('templates');
  const [sending, setSending] = useState(false);
  const [filter, setFilter] = useState('all');
+ const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+ usePolling(messages.reload, (messages.data ?? []).some(m => m.status === 'queued' || m.status === 'sending') ? 5000 : 20000);
+ useEffect(() => {
+  if (messages.data) setUpdatedAt(new Date());
+ }, [messages.data]);
 
  const rows = (messages.data ?? []).filter(m => filter === 'all' || m.status === filter);
  const all = messages.data ?? [];
- const todayKey = new Date().toDateString();
- const sentToday = all.filter(m => new Date(m.created_at).toDateString() === todayKey).length;
+ // "Today" is the workspace's day, not the viewer's.
+ const todayKey = dateOnly(new Date().toISOString());
+ const sentToday = all.filter(m => dateOnly(m.created_at) === todayKey).length;
  const finished = all.filter(m => m.status === 'sent' || m.status === 'failed');
  const deliveredCount = finished.filter(m => m.status === 'sent').length;
  const dryRunCount = all.filter(m => m.status === 'dry_run').length;
  const failedCount = finished.length - deliveredCount;
- const deliveredPct = finished.length ? (deliveredCount / finished.length) * 100 : null;
- const failedPct = finished.length ? (failedCount / finished.length) * 100 : null;
  const durations = all
   .filter(m => m.sent_at)
   .map(m => new Date(m.sent_at!).getTime() - new Date(m.created_at).getTime())
@@ -49,7 +53,7 @@ export function TransactionalPage({ settings }: { settings: Settings | null }) {
     actions={
      <>
       <Button icon={Code} onClick={() => go('developer')}>
-       Developer API Hub
+       Developer API
       </Button>
       <Button icon={KeyRound} onClick={() => go('settings?tab=keys')}>
        Manage API keys
@@ -62,62 +66,56 @@ export function TransactionalPage({ settings }: { settings: Settings | null }) {
    />
 
    <div className="metrics-grid four">
-    <Stat label="Sent today" value={sentToday} detail="Logged in the latest 100" icon={Send} />
+    <Stat label="Emails today" value={number(sentToday)} detail={`Workspace day (${getWorkspaceTimezone()}), latest 100 only`} icon={Send} />
     <Stat
-     label="Accepted / sent"
-     value={deliveredPct === null ? '—' : `${deliveredPct.toFixed(1)}%`}
-     detail={finished.length ? `${deliveredCount} of ${finished.length} sent${dryRunCount ? ` · ${dryRunCount} dry run` : ''}` : dryRunCount ? `${dryRunCount} dry run recorded` : 'Awaiting delivery outcomes'}
+     label="Sent"
+     value={rate(deliveredCount, finished.length)}
+     detail={finished.length ? `${number(deliveredCount)} of ${number(finished.length)} finished${dryRunCount ? ` · ${number(dryRunCount)} dry run` : ''}` : dryRunCount ? `${number(dryRunCount)} dry run recorded` : 'No finished emails yet'}
      icon={CheckCircle2}
     />
     <Stat
      label="Failed"
-     value={failedPct === null ? '—' : `${failedPct.toFixed(1)}%`}
-     detail={finished.length ? `${failedCount} of ${finished.length} finished` : 'Awaiting delivery outcomes'}
+     value={rate(failedCount, finished.length)}
+     detail={finished.length ? `${number(failedCount)} of ${number(finished.length)} finished` : 'No finished emails yet'}
      icon={AlertTriangle}
     />
     <Stat
-     label="Median delivery time"
+     label="Median time to send"
      value={medianMs === null ? '—' : fmtDuration(medianMs)}
-     detail="Queue to sent"
+     detail="From queued to accepted by SES"
      icon={Timer}
     />
    </div>
 
    <div className="panel">
     <div className="filter-bar">
-     <span className="muted">Latest 100 transactional, test, and confirmation messages</span>
-     <select aria-label="Delivery status" value={filter} onChange={e => setFilter(e.target.value)}>
+     <span className="muted">Latest 100 transactional, test and confirmation emails. Figures above cover these 100.</span>
+     <select aria-label="Status" value={filter} onChange={e => setFilter(e.target.value)}>
       <option value="all">All statuses</option>
-      {[
-       ['queued', 'Queued'],
-       ['sending', 'Sending'],
-       ['sent', 'Sent'],
-       ['dry_run', 'Dry run'],
-       ['suppressed', 'Suppressed'],
-       ['unknown', 'Unknown'],
-       ['failed', 'Failed'],
-      ].map(([v, l]) => (
+      {MESSAGE_STATUSES.map(v => (
        <option key={v} value={v}>
-        {l}
+        {statusLabel(v)}
        </option>
       ))}
      </select>
-     <Button small onClick={messages.reload}>
-      Refresh
-     </Button>
+     {updatedAt ? (
+      <span className="updated-stamp" aria-live="polite">
+       {messages.refreshing ? 'Updating…' : `Updated ${updatedAt.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: getWorkspaceTimezone() })}`}{' · updates automatically'}
+      </span>
+     ) : null}
     </div>
 
-    <Resource loading={messages.loading} error={messages.error} retry={messages.reload}>
+    <Resource label="Loading emails…" loading={messages.loading} error={messages.error} retry={messages.reload}>
      {rows.length ? (
       <div className="table-scroll">
        <table className="product-table">
         <thead>
          <tr>
           <th>Recipient</th>
-          <th>Subject</th>
+          <th>Subject line</th>
           <th>Status</th>
           <th>Queued</th>
-          <th>Processed</th>
+          <th>Sent at</th>
          </tr>
         </thead>
         <tbody>
@@ -129,7 +127,12 @@ export function TransactionalPage({ settings }: { settings: Settings | null }) {
            </td>
            <td>
             {m.subject}
-            {m.error ? <small className="cell-subtitle inline-error">{m.error}</small> : null}
+            {m.error ? (
+             <small className={`cell-subtitle${m.status === 'suppressed' ? '' : ' inline-error'}`}>
+              {m.status === 'suppressed' ? 'Skipped because: ' : m.status === 'failed' ? 'Failed because: ' : 'Note: '}
+              {m.error}
+             </small>
+            ) : null}
            </td>
            <td>
             <Badge>{m.status}</Badge>
@@ -141,13 +144,15 @@ export function TransactionalPage({ settings }: { settings: Settings | null }) {
         </tbody>
        </table>
       </div>
+     ) : all.length ? (
+      <NoResults what="emails" onClear={() => setFilter('all')} />
      ) : (
       <Empty
        title="Ready for your first message"
        description="Connect your app or portal using a scoped transactional API key."
        action={
         <Button primary icon={Code} onClick={() => go('developer')}>
-         Open Developer Documentation
+         Developer API
         </Button>
        }
       />
@@ -195,6 +200,7 @@ function SendMessage({ templates, mode, onClose }: { templates: Template[]; mode
    title="Send a transactional message"
    description={mode === 'ses' ? 'This queues a real email through SES.' : 'Dry-run mode records the message without sending it.'}
    wide
+   dirty={!!to || !!subject || attachments.length > 0}
    onClose={onClose}
   >
    <SaveForm
@@ -214,7 +220,7 @@ function SendMessage({ templates, mode, onClose }: { templates: Template[]; mode
       idempotencyKey: crypto.randomUUID(),
      });
      refresh();
-     notify('Message queued');
+     notify(mode === 'ses' ? 'Email queued' : 'Dry run recorded');
      onClose();
     }}
    >
@@ -237,7 +243,7 @@ function SendMessage({ templates, mode, onClose }: { templates: Template[]; mode
       </option>
      ))}
     </Select>
-    <Input label="Subject" required value={subject} onChange={e => setSubject(e.target.value)} />
+    <Input label="Subject line" required value={subject} onChange={e => setSubject(e.target.value)} />
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '8px 0 6px' }}>
      <span className="muted" style={{ fontSize: 12 }}>Render merge variables inline before sending</span>
      <Button small type="button" onClick={() => setShowPreview(v => !v)}>

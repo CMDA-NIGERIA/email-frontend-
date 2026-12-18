@@ -1,21 +1,23 @@
 import { useState } from 'react';
-import { CheckCircle2, Code, Copy, ExternalLink, KeyRound, Paperclip, Play, RefreshCw, Send, ShieldCheck, Terminal, Timer, X, Zap } from 'lucide-react';
+import { AlertTriangle, Copy, KeyRound, Paperclip, Plus, Send, ShieldCheck, Terminal, X, Zap } from 'lucide-react';
 import type { Settings } from './types';
-import { go, useSession } from './session';
-import { Badge, Button, Input, PageHeader, SectionHeader, Select, Textarea } from './ui';
+import { go, number, useSession } from './session';
+import { Badge, Button, Confirm, Input, PageHeader, SectionHeader, SegmentedControl, Stat, Textarea } from './ui';
 import { type AttachmentPayload, readAttachmentFiles, serializeAttachments } from './attachments';
 
 export function DeveloperPage({ settings }: { settings: Settings | null }) {
  const [lang, setLang] = useState<'curl' | 'node' | 'python' | 'php' | 'go' | 'dotnet' | 'laravel'>('curl');
  const [testKey, setTestKey] = useState('');
- const [testTo, setTestTo] = useState('doctor@cmdanigeria.org');
+ const { notify, actor } = useSession();
+ const [testTo, setTestTo] = useState(actor?.email?.includes('@') ? actor.email : '');
  const [testSubject, setTestSubject] = useState('CMDA Verification: Hello {{first_name}}');
  const [testHtml, setTestHtml] = useState('<h2>Welcome to CMDA Nigeria</h2><p>Hello {{first_name}}, your verification code is <b>{{code}}</b>.</p>');
  const [testVars, setTestVars] = useState('{\n  "first_name": "Adaeze",\n  "code": "849201"\n}');
  const [testAttachments, setTestAttachments] = useState<AttachmentPayload[]>([]);
  const [testResponse, setTestResponse] = useState<{ status: number; body: string; timeMs: number } | null>(null);
  const [testing, setTesting] = useState(false);
- const { notify } = useSession();
+ const [confirmLive, setConfirmLive] = useState(false);
+ const live = !settings || settings.delivery.mode === 'ses';
 
  const baseUrl = settings?.delivery.publicUrl ?? 'https://newsletter.cmdanigeria.org';
 
@@ -253,9 +255,10 @@ if (response.IsSuccessStatusCode) {
 
  async function runTest() {
   if (!testKey) {
-   notify('Enter your Transactional API Key to test', 'error');
+   notify('Enter an API key to send a test', 'error');
    return;
   }
+  setConfirmLive(false);
   setTesting(true);
   setTestResponse(null);
   const start = performance.now();
@@ -281,8 +284,8 @@ if (response.IsSuccessStatusCode) {
    const timeMs = Math.round(performance.now() - start);
    const text = await res.text();
    setTestResponse({ status: res.status, body: text, timeMs });
-   if (res.ok) notify('Test email queued successfully!');
-   else notify(`API returned HTTP ${res.status}`, 'error');
+   if (res.ok) notify(live ? 'Test email queued' : 'Test accepted. Dry run: nothing was sent');
+   else notify(`The API returned an error (HTTP ${res.status})`, 'error');
   } catch (err) {
    setTestResponse({ status: 0, body: err instanceof Error ? err.message : 'Network error', timeMs: Math.round(performance.now() - start) });
    notify(err instanceof Error ? err.message : 'Test failed', 'error');
@@ -291,73 +294,52 @@ if (response.IsSuccessStatusCode) {
   }
  }
 
+ const ok = (status: number) => status >= 200 && status < 300;
+
  return (
   <div className="developer-hub">
    <PageHeader
-    title="Developer Documentation & API Hub"
-    description="Integrate CMDA email dispatch directly into any portal, application, or backend regardless of your technology stack."
+    title="Developer API"
+    description="Send transactional emails, like receipts and verification codes, from your website or app."
     actions={
      <Button icon={KeyRound} onClick={() => go('settings?tab=keys')}>
-      Manage API Keys
+      Manage API keys
      </Button>
     }
    />
 
-   <div className="metrics-grid four" style={{ marginBottom: 25 }}>
-    <div className="metric">
-     <div className="metric-head"><KeyRound size={16} /><span>Auth Scheme</span></div>
-     <b>X-API-Key</b>
-     <small>Header-based key</small>
-    </div>
-    <div className="metric">
-     <div className="metric-head"><Zap size={16} /><span>Rate Limit</span></div>
-     <b>120 req/min</b>
-     <small>Per API key</small>
-    </div>
-    <div className="metric">
-     <div className="metric-head"><ShieldCheck size={16} /><span>Idempotency</span></div>
-     <b>Built-in</b>
-     <small>Zero duplicate sends</small>
-    </div>
-    <div className="metric">
-     <div className="metric-head"><Timer size={16} /><span>Queue Latency</span></div>
-     <b>&lt; 50ms</b>
-     <small>Direct into SES queue</small>
-    </div>
+   <div className="metrics-grid four">
+    <Stat icon={KeyRound} label="Authentication" value="X-API-Key" detail="Sent as a request header" />
+    <Stat icon={Zap} label="Rate limit" value={`${number(120)} requests/min`} detail="Per API key" />
+    <Stat icon={ShieldCheck} label="Duplicate protection" value="Idempotency key" detail="Retries with the same key are sent once" />
+    <Stat icon={Paperclip} label="Attachments" value="Up to 5 files" detail="5 MB in total" />
    </div>
 
    <div className="api-reference">
     <section className="panel pad">
      <SectionHeader
-      title="Single Send Endpoint"
-      description="POST /api/v1/send · Queue an automated transactional email"
-      action={<Badge tone="active">Production API</Badge>}
+      title="Single send endpoint"
+      description="POST /api/v1/send · Queue one transactional email"
+      action={<Badge tone="success">Production API</Badge>}
      />
-     <p style={{ marginTop: 8, fontSize: 13, lineHeight: 1.8 }}>
-      Use this endpoint to trigger order confirmations, member receipts, password resets, welcome notes, or emergency broadcasts from external platforms.
+     <p>
+      Use this endpoint to send order confirmations, member receipts, password resets, welcome notes, or urgent notices from other platforms.
      </p>
 
-     <div style={{ display: 'flex', gap: 6, margin: '20px 0 10px', flexWrap: 'wrap' }}>
-      {([
-       ['curl', 'cURL / Shell'],
-       ['node', 'Node.js / TS'],
-       ['python', 'Python'],
-       ['php', 'PHP'],
-       ['laravel', 'Laravel'],
-       ['go', 'Go'],
-       ['dotnet', 'C# (.NET)']
-      ] as const).map(([k, label]) => (
-       <button
-        key={k}
-        type="button"
-        className={`btn sm ${lang === k ? 'primary' : ''}`}
-        onClick={() => setLang(k)}
-        style={{ fontWeight: lang === k ? 700 : 500 }}
-       >
-        {label}
-       </button>
-      ))}
-     </div>
+     <SegmentedControl
+      label="Code language"
+      value={lang}
+      onChange={setLang}
+      options={[
+       { id: 'curl', label: 'cURL / Shell' },
+       { id: 'node', label: 'Node.js / TS' },
+       { id: 'python', label: 'Python' },
+       { id: 'php', label: 'PHP' },
+       { id: 'laravel', label: 'Laravel' },
+       { id: 'go', label: 'Go' },
+       { id: 'dotnet', label: 'C# (.NET)' }
+      ]}
+     />
 
      <div className="code-toolbar">
       <span>{snippets[lang].title}</span>
@@ -367,19 +349,19 @@ if (response.IsSuccessStatusCode) {
        onClick={async () => {
         try {
          await navigator.clipboard.writeText(snippets[lang].code);
-         notify('Snippet copied to clipboard');
+         notify('Snippet copied');
         } catch {
          notify('Could not copy to clipboard', 'error');
         }
        }}
       >
-       Copy Snippet
+       Copy snippet
       </Button>
      </div>
      <pre className="api-code">{snippets[lang].code}</pre>
 
-     <h3 style={{ marginTop: 28, fontSize: 14 }}>JSON Request Body Specification</h3>
-     <table className="product-table" style={{ marginTop: 10 }}>
+     <h3>JSON request body</h3>
+     <table className="product-table">
       <thead>
        <tr>
         <th>Field</th>
@@ -390,12 +372,12 @@ if (response.IsSuccessStatusCode) {
       </thead>
       <tbody>
        {[
-        ['to', 'string', 'Yes', 'Valid recipient email address (RFC 5322).'],
+        ['to', 'string', 'Yes', 'A valid recipient email address.'],
         ['subject', 'string', 'Yes', 'Subject line. Can contain merge tags such as {{first_name}} or {{invoice_no}}.'],
         ['html', 'string', 'Yes', 'HTML message content. Supports inline CSS styling and merge tags.'],
-        ['variables', 'object', 'No', 'JSON dictionary of key-value pairs replacing {{key}} tokens in subject and html.'],
+        ['variables', 'object', 'No', 'Key-value pairs that replace {{key}} tags in the subject and HTML.'],
         ['attachments', 'array', 'No', 'Up to 5 base64-encoded files (5 MB total decoded). Each item: { filename, contentType, content }.'],
-        ['idempotencyKey', 'string', 'Yes', 'Unique client identifier (8-100 characters). Safe to retry; ensures a recipient is never emailed twice for the same event.']
+        ['idempotencyKey', 'string', 'Yes', 'A unique ID for the event (8–100 characters). Retrying with the same key won’t send a second email.']
        ].map(r => (
         <tr key={r[0]}>
          <td><code>{r[0]}</code></td>
@@ -407,26 +389,26 @@ if (response.IsSuccessStatusCode) {
       </tbody>
      </table>
 
-     <h3 style={{ marginTop: 28, fontSize: 14 }}>HTTP Response Codes</h3>
-     <table className="product-table" style={{ marginTop: 10 }}>
+     <h3>HTTP response codes</h3>
+     <table className="product-table">
       <thead>
        <tr>
-        <th>HTTP Code</th>
+        <th>HTTP code</th>
         <th>Status</th>
         <th>Explanation</th>
        </tr>
       </thead>
       <tbody>
        {[
-        ['200 OK', 'Success', 'Message was queued successfully. Returns {"id": "uuid", "status": "queued"}.'],
-        ['400 Bad Request', 'Validation Error', 'Invalid email address, missing required parameters, or recipient is suppressed.'],
-        ['401 Unauthorized', 'Auth Error', 'Missing, malformed, or revoked X-API-Key header.'],
-        ['409 Conflict', 'Idempotency Conflict', 'The idempotencyKey was already submitted with different subject/html/variables/attachments.'],
-        ['429 Rate Limit', 'Throttled', 'Key sent more than 120 requests in the current minute window. Retry with exponential backoff.']
+        ['200 OK', 'Success', 'The email was queued. Returns {"id": "uuid", "status": "queued"}.'],
+        ['400 Bad Request', 'Validation error', 'Invalid email address, missing required fields, or the recipient is suppressed.'],
+        ['401 Unauthorized', 'Authentication error', 'The X-API-Key header is missing, malformed, or revoked.'],
+        ['409 Conflict', 'Idempotency conflict', 'This idempotencyKey was already used with a different subject, HTML, variables, or attachments.'],
+        ['429 Too Many Requests', 'Rate limited', 'The key sent more than 120 requests this minute. Retry with exponential backoff.']
        ].map(r => (
         <tr key={r[0]}>
          <td><code>{r[0]}</code></td>
-         <td><Badge tone={r[0].startsWith('200') ? 'active' : 'alert'}>{r[1]}</Badge></td>
+         <td><Badge tone={r[0].startsWith('2') ? 'success' : 'danger'}>{r[1]}</Badge></td>
          <td>{r[2]}</td>
         </tr>
        ))}
@@ -435,16 +417,12 @@ if (response.IsSuccessStatusCode) {
     </section>
 
     <aside className="panel pad api-notes">
-     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}>
-      <Terminal size={22} style={{ color: 'var(--blue)' }} />
-      <h2 style={{ margin: 0, fontSize: 16 }}>Interactive API Sandbox</h2>
-     </div>
-     <p style={{ fontSize: 11, color: 'var(--mute)', lineHeight: 1.7, marginBottom: 16 }}>
-      Test your transactional API key right here from your browser without opening a terminal.
-     </p>
+     <Terminal size={22} />
+     <h2>Try it: send a test</h2>
+     <p>Check your API key from the browser without opening a terminal.</p>
 
      <Input
-      label="X-API-Key"
+      label="API key"
       type="password"
       placeholder="Paste your api_... key"
       value={testKey}
@@ -452,20 +430,21 @@ if (response.IsSuccessStatusCode) {
       required
      />
      <Input
-      label="Recipient Email (to)"
+      label="Recipient email"
       type="email"
       value={testTo}
       onChange={e => setTestTo(e.target.value)}
+      hint="Defaults to your own address."
       required
      />
      <Input
-      label="Subject Line"
+      label="Subject line"
       value={testSubject}
       onChange={e => setTestSubject(e.target.value)}
       required
      />
      <Textarea
-      label="HTML Content"
+      label="HTML content"
       rows={3}
       className="code-input"
       value={testHtml}
@@ -479,74 +458,80 @@ if (response.IsSuccessStatusCode) {
       value={testVars}
       onChange={e => setTestVars(e.target.value)}
      />
-     <div style={{ marginTop: 10 }}>
-      <label className="field">
-       <span>Attachments (optional, max 5 files / 5 MB)</span>
-       <input
-        type="file"
-        multiple
-        onChange={async e => {
-         const input = e.currentTarget;
-         try {
-          setTestAttachments(await readAttachmentFiles(input.files, testAttachments));
-         } catch (err) {
-          notify(err instanceof Error ? err.message : 'Could not attach file', 'error');
-         } finally {
-          input.value = '';
-         }
-        }}
-       />
-      </label>
-      {testAttachments.length ? (
-       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
-        {testAttachments.map((att, idx) => (
-         <span key={`${att.filename}-${idx}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, padding: '2px 8px', borderRadius: 6, border: '1px solid var(--line)', background: 'var(--surface2)' }}>
-          <Paperclip size={12} /> {att.filename} ({Math.max(1, Math.round(att.sizeBytes / 1024))} KB)
-          <button type="button" aria-label={`Remove ${att.filename}`} onClick={() => setTestAttachments(prev => prev.filter((_, i) => i !== idx))} style={{ background: 'none', border: 0, cursor: 'pointer', padding: 0, color: 'inherit' }}>
-           <X size={12} />
-          </button>
-         </span>
-        ))}
-       </div>
-      ) : null}
+     <label className="field">
+      <span>Attachments (optional, up to 5 files / 5 MB)</span>
+      <input
+       type="file"
+       multiple
+       onChange={async e => {
+        const input = e.currentTarget;
+        try {
+         setTestAttachments(await readAttachmentFiles(input.files, testAttachments));
+        } catch (err) {
+         notify(err instanceof Error ? err.message : 'Could not attach file', 'error');
+        } finally {
+         input.value = '';
+        }
+       }}
+      />
+     </label>
+     {testAttachments.length ? (
+      <div className="row-actions">
+       {testAttachments.map((att, idx) => (
+        <span key={`${att.filename}-${idx}`} className="contact-tag">
+         <Paperclip size={12} /> {att.filename} ({number(Math.max(1, Math.round(att.sizeBytes / 1024)))} KB)
+         <button type="button" className="iconbtn" aria-label={`Remove ${att.filename}`} onClick={() => setTestAttachments(prev => prev.filter((_, i) => i !== idx))}>
+          <X size={12} />
+         </button>
+        </span>
+       ))}
+      </div>
+     ) : null}
+
+     <div className="info-banner" role="note">
+      {live ? <AlertTriangle size={17} /> : <ShieldCheck size={17} />}
+      <span>{!settings ? 'Delivery mode unknown: this may send a real email.' : live ? 'Live: this sends a real email.' : 'Dry run: nothing is sent.'}</span>
      </div>
 
      <Button
       primary
-      icon={Play}
-      disabled={testing || !testKey}
-      onClick={runTest}
-      style={{ width: '100%', marginTop: 12 }}
+      icon={testing ? undefined : Send}
+      disabled={testing || !testKey || !testTo.trim()}
+      onClick={() => live ? setConfirmLive(true) : void runTest()}
      >
-      {testing ? 'Sending request…' : 'Execute Test Send'}
+      {testing ? 'Sending…' : 'Send test email'}
      </Button>
 
      {testResponse ? (
-      <div style={{ marginTop: 18, padding: 12, borderRadius: 8, background: 'var(--surface2)', border: '1px solid var(--line)' }}>
-       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-        <Badge tone={testResponse.status === 200 ? 'active' : 'alert'}>HTTP {testResponse.status}</Badge>
-        <small className="muted">{testResponse.timeMs}ms</small>
+      <div className="sandbox-response">
+       <div className="code-toolbar">
+        <Badge tone={ok(testResponse.status) ? 'success' : 'danger'}>{testResponse.status ? `HTTP ${testResponse.status}` : 'Network error'}</Badge>
+        <span>{number(testResponse.timeMs)} ms</span>
        </div>
-       <pre className="api-code" style={{ maxHeight: 150, fontSize: 10, margin: 0 }}>
-        {testResponse.body}
-       </pre>
+       <pre className="api-code">{testResponse.body}</pre>
       </div>
      ) : null}
 
-     <hr style={{ margin: '24px 0', border: 0, borderTop: '1px solid var(--line)' }} />
+     <hr />
 
-     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-      <KeyRound size={20} style={{ color: 'var(--blue)' }} />
-      <h3 style={{ margin: 0, fontSize: 14 }}>Need an API Key?</h3>
-     </div>
-     <p style={{ fontSize: 11, color: 'var(--mute)', lineHeight: 1.7, marginBottom: 14 }}>
-      Create dedicated scoped keys for your staging and production applications under Settings.
-     </p>
-     <Button onClick={() => go('settings?tab=keys')}>
-      Generate New API Key
+     <KeyRound size={20} />
+     <h2>Need an API key?</h2>
+     <p>Create a separate key for each app, such as staging and production, in Settings.</p>
+     <Button icon={Plus} onClick={() => go('settings?tab=keys')}>
+      Create API key
      </Button>
     </aside>
    </div>
+   {confirmLive ? (
+    <Confirm
+     title="Send a real test email?"
+     description={`Live sending is on. This sends a real email to ${testTo.trim()}.`}
+     confirmLabel="Send test email"
+     busy={testing}
+     onClose={() => setConfirmLive(false)}
+     onConfirm={() => void runTest()}
+    />
+   ) : null}
   </div>
  );
 }
