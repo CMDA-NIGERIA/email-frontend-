@@ -1,7 +1,7 @@
 import { useEffect,useRef,useState } from 'react';
 import { AlertTriangle,AlignLeft,ArrowDown,ArrowUp,Code,Columns,Copy,Eye,Heading,Image,Minus,Monitor,MousePointer2,PanelBottom,Plus,Redo2,RotateCcw,Smartphone,Trash2,Type,Undo2 } from 'lucide-react';
 import type { Block,CustomField,Design } from './types';
-import { block,blockHtml,renderEmail,starterDesign } from './email-design';
+import { block,blockHtml,renderEmail,starterDesign,tidyHtml } from './email-design';
 import { useResource,useSession } from './session';
 import { Button,Empty,FileButton,Input,Modal,Resource,SearchBox,SegmentedControl,Select,Textarea } from './ui';
 
@@ -28,6 +28,14 @@ const SUPPORTS:Record<Block['type'],{text:boolean;color:boolean;align:boolean;si
  html:{text:true,color:true,align:true,size:false,radius:false},
 };
 const BUILT_IN_TAGS:{key:string;label:string}[]=[{key:'first_name',label:'First name'},{key:'email',label:'Email'},{key:'company',label:'Organisation name'},{key:'postal_address',label:'Postal address'},{key:'unsubscribe_url',label:'Unsubscribe link'}];
+
+/** A block preview that grows to fit its content, so long text with several paragraphs is never cut off. */
+function AutoFrame({title,srcDoc,estimate}:{title:string;srcDoc:string;estimate:number}){
+ const ref=useRef<HTMLIFrameElement>(null);const [height,setHeight]=useState(Math.round(estimate));
+ useEffect(()=>{const frame=ref.current;if(!frame)return;const measure=()=>{const body=frame.contentDocument?.body;if(body&&body.childElementCount)setHeight(Math.max(24,Math.ceil(body.getBoundingClientRect().height)));};frame.addEventListener('load',measure);const observer=new ResizeObserver(measure);observer.observe(frame);measure();return()=>{frame.removeEventListener('load',measure);observer.disconnect();};},[srcDoc]);
+ // allow-same-origin (without allow-scripts) only lets this page measure the preview; nothing in it can run.
+ return <iframe ref={ref} title={title} sandbox="allow-same-origin" tabIndex={-1} srcDoc={srcDoc} style={{height}}/>;
+}
 const isTyping=(el:EventTarget|null)=>el instanceof HTMLElement&&(el.isContentEditable||['INPUT','TEXTAREA','SELECT'].includes(el.tagName));
 
 const brandAssets=[
@@ -192,7 +200,7 @@ export default function EmailDesigner({design,html,onChange}:{design:Design;html
    <div className="html-mode-shell">
     {blocks.length?<div className="html-warning-bar"><AlertTriangle size={15}/><span>Editing raw HTML switches away from drag-and-drop blocks. You can undo or restore your visual blocks anytime.</span></div>:savedVisual?.blocks?.length?<div className="html-warning-bar"><span>Custom HTML mode active.</span><Button small icon={RotateCcw} onClick={restoreVisualBlocks}>Restore visual blocks</Button></div>:null}
     <div className="html-workspace">
-     <Textarea label="Email HTML" rows={18} className="code-input" value={html} onChange={e=>commitChange({},e.target.value,'raw-html')}/>
+     <div className="html-code-pane"><div className="html-code-toolbar"><span>Email HTML</span>{!blocks.length?<Button small icon={Code} onClick={()=>commitChange({},tidyHtml(html),'raw-html')} title="Put each block tag on its own line. You can undo this.">Tidy HTML</Button>:null}</div><textarea aria-label="Email HTML" className="inp code-input" spellCheck={false} wrap="off" value={html} onChange={e=>commitChange({},e.target.value,'raw-html')}/></div>
      <iframe title="HTML email preview" sandbox="" srcDoc={simulateMergeTags(html)} style={viewport==='mobile'?{maxWidth:375,justifySelf:'center'}:undefined}/>
     </div>
    </div>
@@ -227,7 +235,7 @@ export default function EmailDesigner({design,html,onChange}:{design:Design;html
       <div className={`drop-slot ${dragged?'drag-active':''}`} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();drop(0);}}>Drop a block here</div>
       {blocks.map((b,index)=><div key={b.id}>
        <div className={`editable-block ${selected===b.id?'selected':''}`} draggable onDragStart={e=>{e.stopPropagation();setDragged({id:b.id});}} onDragEnd={()=>setDragged(null)} onClick={()=>{cursorRef.current=null;setSelected(b.id);}} tabIndex={0} role="button" aria-label={`Edit ${blockName(b.type)} block ${index+1}`} onKeyDown={e=>{if(e.key==='Enter'){cursorRef.current=null;setSelected(b.id);}}}>
-        <iframe title={`${blockName(b.type)} block ${index+1}`} sandbox="" tabIndex={-1} srcDoc={`<html><body style="margin:0"><table style="width:100%;border-collapse:collapse">${blockHtml(b)}</table></body></html>`} style={{height:b.type==='divider'?b.padding*2+8:b.type==='image'?(imgHeights[b.url.trim()]?Math.round(imgHeights[b.url.trim()]!*(viewport==='mobile'?0.62:1))+b.padding*2+(b.text?28:0):230):b.type==='heading'?b.padding*2+Math.max(70,b.text.length/18*b.size):b.type==='footer'?Math.max(130,b.text.split('\n').length*22+b.padding*2):b.type==='button'?b.padding*2+54:b.type==='columns'?Math.min(380,Math.max(180,Math.max(b.text.length,b.secondary.length)/24*24+b.padding*2)):b.type==='html'?Math.min(520,Math.max(180,b.text.split('\n').length*22)):Math.min(340,Math.max(100,b.text.split('\n').length*26+b.text.length/46*24+b.padding*2))}}/>
+        <AutoFrame title={`${blockName(b.type)} block ${index+1}`} srcDoc={`<!doctype html><html><body style="margin:0;display:flow-root"><table style="width:100%;border-collapse:collapse">${blockHtml(b)}</table></body></html>`} estimate={b.type==='divider'?b.padding*2+8:b.type==='image'?(imgHeights[b.url.trim()]?Math.round(imgHeights[b.url.trim()]!*(viewport==='mobile'?0.62:1))+b.padding*2+(b.text?28:0):230):b.type==='heading'?b.padding*2+Math.max(70,b.text.length/18*b.size):b.type==='footer'?Math.max(130,b.text.split('\n').length*22+b.padding*2):b.type==='button'?b.padding*2+54:b.type==='columns'?Math.min(380,Math.max(180,Math.max(b.text.length,b.secondary.length)/24*24+b.padding*2)):b.type==='html'?Math.min(520,Math.max(180,b.text.split('\n').length*22)):Math.min(340,Math.max(100,b.text.split('\n').length*26+b.text.length/46*24+b.padding*2))}/>
         <span className="block-type-label">{blockName(b.type)}</span>
         {selected===b.id?<div className="block-actions">
          <button type="button" aria-label="Move block up" onClick={e=>{e.stopPropagation();move(b.id,-1);}}><ArrowUp size={13}/></button>

@@ -196,3 +196,13 @@ a.metric:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
 .tech-details>summary{cursor:pointer;font-weight:600;color:var(--mute)}
 .tech-details .connection-grid{margin-top:12px}
 .send-progress{grid-template-columns:auto 1fr;align-items:center;column-gap:8px}.send-progress>.bar,.send-progress>small{grid-column:2}.send-progress>.spin{grid-column:1;grid-row:1;color:var(--brand)}
+/* email HTML view: wider code pane, no wrapping wall of text, tidy toolbar */
+.html-workspace{grid-template-columns:minmax(0,3fr) minmax(0,2fr);align-items:start}
+.html-code-pane{display:grid;grid-template-rows:auto 1fr;gap:8px;min-width:0}
+.html-code-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;font-weight:600;color:var(--ink2)}
+.html-workspace .html-code-pane .code-input{height:520px;width:100%;font:12.5px/1.65 var(--mono)!important;white-space:pre;overflow:auto;padding:12px 14px;tab-size:2;background:var(--surface);color:var(--ink)}
+.html-workspace iframe{height:556px}
+/* merge tags wrap inside the side panel instead of running past it */
+.block-library .merge-tag,.block-inspector .merge-tag{display:inline-block;max-width:100%;white-space:normal;overflow-wrap:anywhere;word-break:break-all;text-align:left;vertical-align:top;margin:0 4px 6px 0}
+.tag-filter-input{width:100%;box-sizing:border-box}
+@media(max-width:900px){.html-workspace{grid-template-columns:1fr}.html-workspace .html-code-pane .code-input{height:320px}.html-workspace iframe{height:360px}}
