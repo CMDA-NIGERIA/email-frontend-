@@ -1,20 +1,40 @@
 import type { Block,Design } from './types';
 export const escape=(value:string)=>value.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 export function safeUrl(value:string){if(value==='{{unsubscribe_url}}'||value.startsWith('/media/images/'))return value;try{const url=new URL(value);return ['http:','https:'].includes(url.protocol)&&!url.username&&!url.password?url.href:'';}catch{return '';}}
-/** Blank lines start a new paragraph; single line breaks stay as line breaks. */
-export function paragraphs(value:string){const parts=value.replace(/\r\n?/g,'\n').split(/\n[ \t]*\n+/).map(part=>part.replace(/^\n+|\n+$/g,'')).filter(part=>part.trim()!=='');if(!parts.length)return '';return parts.map((part,i)=>`<p style="margin:0 0 ${i===parts.length-1?0:1}em">${escape(part).replace(/\n/g,'<br>')}</p>`).join('');}
+/** Inline formatting the Text block understands: **bold**, *italic* and [link text](https://…). Everything else is escaped. */
+function inlineText(value:string):string{
+ const re=/\[([^\]\n]+)\]\(([^()\s]+)\)|\*\*(?=\S)([^\n]+?)(?<=\S)\*\*(?!\*)|(?<![\w*])\*(?=[^\s*])([^*\n]+?)(?<=\S)\*(?![\w*])/g;
+ let out='',last=0,m:RegExpExecArray|null;
+ while((m=re.exec(value))){
+  out+=escape(value.slice(last,m.index));last=re.lastIndex;
+  if(m[1]!==undefined){const href=/^\{\{[a-z0-9_]+\}\}$/i.test(m[2])||/^mailto:[^\s<>"]+$/i.test(m[2])?m[2]:safeUrl(m[2]);out+=href?`<a href="${escape(href)}" style="color:inherit;text-decoration:underline">${inlineText(m[1])}</a>`:escape(m[0]);}
+  else if(m[3]!==undefined)out+=`<strong>${inlineText(m[3])}</strong>`;
+  else out+=`<em>${inlineText(m[4])}</em>`;
+ }
+ return out+escape(value.slice(last));
+}
+const BULLET=/^[ \t]*[-*•][ \t]+/;
+/** Blank lines start a new paragraph, single line breaks stay line breaks, and lines starting with "- " become a bulleted list. */
+export function richText(value:string){
+ const parts=value.replace(/\r\n?/g,'\n').split(/\n[ \t]*\n+/).map(part=>part.replace(/^\n+|\n+$/g,'')).filter(part=>part.trim()!=='');
+ return parts.map((part,i)=>{
+  const gap=i===parts.length-1?0:1,lines=part.split('\n');
+  if(lines.every(line=>BULLET.test(line)))return `<ul style="margin:0 0 ${gap}em;padding-left:1.4em">${lines.map(line=>`<li style="margin:0 0 .35em">${inlineText(line.replace(BULLET,''))}</li>`).join('')}</ul>`;
+  return `<p style="margin:0 0 ${gap}em">${lines.map(inlineText).join('<br>')}</p>`;
+ }).join('');
+}
 export function block(type:Block['type']):Block{return {id:crypto.randomUUID(),type,text:type==='heading'?'Caring for the whole man; spirit, soul and body.':type==='button'?'Read the update':type==='image'?'Christian Medical and Dental Association of Nigeria (CMDA Nigeria)':type==='footer'?'{{company}}\n{{postal_address}}\n“Caring for the whole man; spirit, soul and body” (1 Thess. 5:23)':type==='columns'?'Make it personal.':type==='divider'?'':type==='html'?'<p>Your custom HTML</p>':'Hello {{first_name}},\n\nShare something worth opening. Keep it clear, useful, and human.',secondary:'Tell your story here.',url:type==='image'?'https://newsletter.cmdanigeria.org/media/images/cmda_nigeria_full_logo.png':type==='footer'?'{{unsubscribe_url}}':'https://cmdanigeria.org',color:type==='button'?'#ffffff':type==='footer'?'#64748b':'#1d2758',background:type==='button'?'#7a255d':'#ffffff',align:type==='footer'||type==='image'?'center':'left',size:type==='heading'?30:type==='footer'?12:16,padding:type==='divider'?16:24,radius:6};}
 export const starterDesign=():Design=>({background:'#f4f4f6',blocks:[block('image'),{...block('heading'),text:'An update from {{company}}'},block('text'),block('button'),block('divider'),block('footer')]});
 export const letterDesign=():Design=>({background:'#ffffff',blocks:[{...block('text'),text:'Dear {{first_name}},\n\nWrite a concise, personal update for our members here. Plain letter layouts with minimal images and 1–2 links are much more likely to land in Gmail’s Primary inbox instead of Promotions.\n\nWarm regards,\n{{company}}',color:'#1e293b',background:'#ffffff',align:'left',size:16,padding:20},{...block('divider'),padding:8},{...block('footer'),text:'{{company}}\n{{postal_address}}',align:'left',size:12,padding:12}]});
 export function blockHtml(b:Block){
- const text=b.type==='text'||b.type==='columns'?paragraphs(b.text):escape(b.text).replace(/\n/g,'<br>'),url=escape(safeUrl(b.url)),style=`padding:${b.padding}px;text-align:${b.align};color:${b.color};background:${b.type==='button'?'#ffffff':b.background};font-family:'Tw Cen MT',Arial,sans-serif;`;
+ const text=b.type==='text'||b.type==='columns'?richText(b.text):escape(b.text).replace(/\n/g,'<br>'),url=escape(safeUrl(b.url)),style=`padding:${b.padding}px;text-align:${b.align};color:${b.color};background:${b.type==='button'?'#ffffff':b.background};font-family:'Tw Cen MT',Arial,sans-serif;`;
  let html='';
  if(b.type==='heading')html=`<h1 style="margin:0;font-size:${b.size}px;line-height:1.25;font-weight:700">${text}</h1>`;
  if(b.type==='text')html=`<div style="font-size:${b.size}px;line-height:1.65">${text}</div>`;
  if(b.type==='image')html=url?`<img src="${url}" alt="${escape(b.text)}" width="552" style="max-width:100%;height:auto;display:inline-block;border-radius:${b.radius}px">`:`<p style="color:#8390a4">Add an image URL in the inspector.</p>`;
  if(b.type==='button')html=`<a href="${url||'#'}" style="display:inline-block;background:${b.background};color:${b.color};border-radius:${b.radius}px;padding:13px 24px;text-decoration:none;font-size:${b.size}px;font-weight:600">${text}</a>`;
  if(b.type==='divider')html='<hr style="border:0;border-top:1px solid #e2e6ee;margin:0">';
- if(b.type==='columns')html=`<table role="presentation" width="100%"><tr><td width="50%" style="vertical-align:top;padding-right:12px;font-size:${b.size}px">${text}</td><td width="50%" style="vertical-align:top;padding-left:12px;font-size:${b.size}px">${paragraphs(b.secondary)}</td></tr></table>`;
+ if(b.type==='columns')html=`<table role="presentation" width="100%"><tr><td width="50%" style="vertical-align:top;padding-right:12px;font-size:${b.size}px">${text}</td><td width="50%" style="vertical-align:top;padding-left:12px;font-size:${b.size}px">${richText(b.secondary)}</td></tr></table>`;
  if(b.type==='footer'){const footerColor=!b.color||b.color.toLowerCase()==='#1d2758'?'#64748b':b.color;html=`<p style="font-size:${b.size}px;line-height:1.6;color:${escape(footerColor)};margin:0 0 12px">${text}</p><a href="{{unsubscribe_url}}" style="font-size:12px;color:${escape(footerColor)}">Unsubscribe</a>`;}
  if(b.type==='html')html=b.text;
  return `<tr><td style="${style}">${html}</td></tr>`;

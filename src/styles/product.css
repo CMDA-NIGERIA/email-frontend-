@@ -206,3 +206,10 @@ a.metric:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
 .block-library .merge-tag,.block-inspector .merge-tag{display:inline-block;max-width:100%;white-space:normal;overflow-wrap:anywhere;word-break:break-all;text-align:left;vertical-align:top;margin:0 4px 6px 0}
 .tag-filter-input{width:100%;box-sizing:border-box}
 @media(max-width:900px){.html-workspace{grid-template-columns:1fr}.html-workspace .html-code-pane .code-input{height:320px}.html-workspace iframe{height:360px}}
+/* text formatting toolbar above the Content box */
+.format-bar{display:flex;gap:4px;margin:0 0 6px}
+.format-bar button{display:inline-grid;place-items:center;width:30px;height:28px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink2);cursor:pointer}
+.format-bar button:hover{border-color:var(--blue);color:var(--blue)}
+.format-bar button:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+.format-hint{font-size:11px;line-height:1.5;color:var(--mute);margin:4px 0 12px}
+.content-field{grid-column:1/-1;min-width:0}
